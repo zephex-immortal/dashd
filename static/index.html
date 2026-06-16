@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>dashd - Server Dashboard</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0a0e14;--bg2:#11171f;--card:#1a2230;--text:#d4dcec;--muted:#74829c;--accent:#3b82f6;--green:#22c55e;--yellow:#eab308;--red:#ef4444}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);padding:16px}
+.app{max-width:1400px;margin:0 auto}
+h1{font-size:20px;margin-bottom:2px;display:flex;align-items:center;gap:10px}
+h1 small{font-size:12px;color:var(--muted);font-weight:400}
+.sub{color:var(--muted);font-size:12px;margin-bottom:16px}
+.section{margin-bottom:20px}
+.section h2{font-size:13px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px;border-bottom:1px solid rgba(255,255,255,.04);padding-bottom:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:16px}
+.card{background:var(--card);border-radius:8px;padding:14px;border:1px solid rgba(255,255,255,.04)}
+.card h3{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:6px}
+.val{font-size:26px;font-weight:700;letter-spacing:-.5px}
+.val.sm{font-size:18px}
+.label{font-size:10px;color:var(--muted);margin-top:2px}
+.bar-wrap{height:5px;background:rgba(255,255,255,.06);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar{height:100%;border-radius:3px;transition:width .5s}
+.bar.g{background:var(--green)}.bar.y{background:var(--yellow)}.bar.r{background:var(--red)}.bar.b{background:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;padding:5px 8px;color:var(--muted);font-weight:500;font-size:10px;text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid rgba(255,255,255,.06)}
+td{padding:4px 8px;border-bottom:1px solid rgba(255,255,255,.03)}
+tr:hover td{background:rgba(255,255,255,.02)}
+.mono{font-family:'SF Mono','Consolas',monospace;font-size:11px}
+.pct-dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:5px}
+.small-bar{display:inline-block;height:4px;border-radius:2px;background:rgba(255,255,255,.06);width:50px;vertical-align:middle;margin-right:5px}
+.small-bar .f{height:100%;border-radius:2px}
+@media(max-width:600px){.grid{grid-template-columns:1fr 1fr}.val{font-size:22px}td,th{padding:3px 5px;font-size:11px}}
+</style>
+</head>
+<body>
+<div class="app">
+<h1>📊 dashd <small id="hostname"></small></h1>
+<div class="sub"><span id="timestamp"></span> · <span id="uptime"></span> · <span id="virt"></span></div>
+
+<div class="grid" id="cards"></div>
+
+<div class="section">
+<h2>🧠 Memory Detail</h2>
+<table><thead><tr><th>Metric</th><th>Value</th><th>Metric</th><th>Value</th></tr></thead><tbody id="memBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>💾 Disks</h2>
+<table><thead><tr><th>Mount</th><th>Device</th><th>Type</th><th>Total</th><th>Used</th><th>Free</th><th>Usage</th><th>Inodes</th></tr></thead><tbody id="diskBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>📡 IO Stats</h2>
+<table><thead><tr><th>Device</th><th>Reads</th><th>Writes</th><th>Read</th><th>Write</th><th>I/O Time</th></tr></thead><tbody id="ioBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>🌐 Network Interfaces</h2>
+<table><thead><tr><th>Interface</th><th>MAC</th><th>Speed</th><th>State</th><th>RX</th><th>TX</th><th>Errors</th></tr></thead><tbody id="netBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>🔄 TCP/IP</h2>
+<table><thead><tr><th>Metric</th><th>Value</th><th>Metric</th><th>Value</th></tr></thead><tbody id="tcpBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>⚙️ Top Processes</h2>
+<table><thead><tr><th>PID</th><th>Name</th><th>State</th><th>CPU%</th><th>MEM%</th><th>RSS</th><th>VSZ</th><th>Thr</th><th>FD</th></tr></thead><tbody id="procBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>🔌 Listening Ports</h2>
+<table><thead><tr><th>Port</th><th>Protocol</th><th>State</th></tr></thead><tbody id="portBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>🔒 Security</h2>
+<table><thead><tr><th>SELinux</th><th>AppArmor</th><th>Firewall</th><th>Entropy</th></tr></thead><tbody id="secBody"></tbody></table>
+</div>
+
+<div class="section">
+<h2>📦 Kernel & System</h2>
+<table><thead><tr><th>Boot ID</th><th>Kernel</th><th>Virt</th><th>Machine</th><th>Open Files</th><th>Max Files</th></tr></thead><tbody id="sysBody"></tbody></table>
+</div>
+</div>
+
+<script>
+function F(b) {
+ if(!b)return'0B';
+ const u=['B','KB','MB','GB','TB'];let i=0;let v=b;
+ while(v>=1024&&i<u.length-1){v/=1024;i++}
+ return v.toFixed(i>0?1:0)+u[i];
+}
+function BC(p){return p>90?'r':p>70?'y':'g'}
+
+async function fetchData(){
+ try{
+  const r=await fetch('/api/sysinfo');
+  const d=await r.json();
+  const S=d.system,C=d.cpu,M=d.memory,N=d.network,T=N.tcp,U=N.udp;
+
+  document.getElementById('hostname').textContent=S.hostname+' · '+S.os;
+  document.getElementById('timestamp').textContent='⏱ '+new Date(d.timestamp).toLocaleTimeString();
+  document.getElementById('uptime').textContent='Up '+S.uptime;
+  document.getElementById('virt').textContent=S.virt;
+
+  // Cards
+  document.getElementById('cards').innerHTML=`
+    <div class="card"><h3>CPU</h3><div class="val">${C.usage.toFixed(1)}%</div>
+      <div class="label">${C.model?C.model.substring(0,45):C.cores+'c'}</div>
+      <div class="bar-wrap"><div class="bar ${BC(C.usage)}" style="width:${C.usage}%"></div></div>
+      <div class="label">User:${C.user.toFixed(1)} Sys:${C.system.toFixed(1)} IO:${C.iowait.toFixed(1)} Steal:${C.steal.toFixed(1)}</div>
+      <div class="label">${C.freq_mhz.toFixed(0)} MHz · ${C.cores}c/${C.threads}t · Gov:${C.governor||'?'}</div>
+    </div>
+    <div class="card"><h3>MEMORY</h3><div class="val">${F(M.used)}</div>
+      <div class="label">of ${F(M.total)} (${M.used_pct.toFixed(1)}%)</div>
+      <div class="bar-wrap"><div class="bar ${BC(M.used_pct)}" style="width:${M.used_pct}%"></div></div>
+      <div class="label">Cache:${F(M.cached)} Buf:${F(M.buffers)} Swap:${F(M.swap_used)}</div>
+    </div>
+    <div class="card"><h3>LOAD</h3><div class="val sm">${C.load_1.toFixed(2)}</div>
+      <div class="label">1m avg · 5m:${C.load_5.toFixed(2)} 15m:${C.load_15.toFixed(2)}</div>
+      <div class="label">Procs:${C.total_procs} (run:${C.running_procs})</div>
+    </div>
+    <div class="card"><h3>SENSORS & TCP</h3>
+      <div class="val sm">${d.sensors.cpu_temp||'?'}</div>
+      <div class="label">TCP: ${T.estab||0}est ${T.time_wait||0}tw ${T.listen||0}lstn</div>
+      <div class="label">Ctx:${(C.ctx_switches/1e6).toFixed(1)}M Int:${(C.interrupts/1e6).toFixed(1)}M</div>
+    </div>
+  `.replace('S.temperature||',''); // fix
+
+  // Memory detail
+  document.getElementById('memBody').innerHTML=`
+    <tr><td>Active</td><td class="mono">${F(M.active)}</td><td>Inactive</td><td class="mono">${F(M.inactive)}</td></tr>
+    <tr><td>Dirty</td><td class="mono">${F(M.dirty)}</td><td>Writeback</td><td class="mono">${F(M.writeback)}</td></tr>
+    <tr><td>Mapped</td><td class="mono">${F(M.mapped)}</td><td>PageTables</td><td class="mono">${F(M.page_tables)}</td></tr>
+    <tr><td>SReclaimable</td><td class="mono">${F(M.sreclaimable)}</td><td>SUnreclaim</td><td class="mono">${F(M.sunreclaim)}</td></tr>
+    <tr><td>SwapCached</td><td class="mono">${F(M.swap_cached)}</td><td>HugePageSize</td><td class="mono">${F(M.hugepage_size)}</td></tr>
+    <tr><td>DirectMap4K</td><td class="mono">${F(M.direct_map_4k)}</td><td>DirectMap2M</td><td class="mono">${F(M.direct_map_2m)}</td></tr>
+  `;
+
+  // Disks
+  document.getElementById('diskBody').innerHTML=d.disks.map(dk=>`
+    <tr><td class="mono">${dk.mount}</td><td class="mono">${dk.device.replace('/dev/','')}</td><td>${dk.fstype}</td>
+    <td class="mono">${F(dk.total)}</td><td class="mono">${F(dk.used)}</td><td class="mono">${F(dk.free)}</td>
+    <td><span class="pct-dot" style="background:${dk.used_pct>90?'var(--red)':dk.used_pct>70?'var(--yellow)':'var(--green)'}"></span>${dk.used_pct.toFixed(1)}%
+      <div class="small-bar"><div class="f ${BC(dk.used_pct)}" style="width:${Math.min(dk.used_pct,100)}%"></div></div>
+    </td>
+    <td>${dk.inode_pct.toFixed(1)}%</td></tr>
+  `).join('');
+
+  // IO
+  document.getElementById('ioBody').innerHTML=d.io.map(io=>`
+    <tr class="mono"><td>${io.device}</td><td>${io.reads}</td><td>${io.writes}</td>
+    <td>${F(io.read_bytes)}</td><td>${F(io.write_bytes)}</td>
+    <td>${io.io_time_ms}ms</td></tr>
+  `).join('')||'<tr><td colspan="6" style="color:var(--muted)">No block devices</td></tr>';
+
+  // Network
+  document.getElementById('netBody').innerHTML=N.interfaces.map(n=>`
+    <tr><td class="mono">${n.name}</td><td class="mono">${n.mac||'?'}</td><td>${n.speed||'?'}</td>
+    <td>${n.state||'?'}</td><td class="mono">${F(n.rx_bytes)}</td><td class="mono">${F(n.tx_bytes)}</td>
+    <td class="mono">RX${n.rx_errors}/TX${n.tx_errors}</td></tr>
+  `).join('');
+
+  // TCP
+  document.getElementById('tcpBody').innerHTML=`
+    <tr><td>Active Opens</td><td class="mono">${T.active_opens}</td><td>Passive Opens</td><td class="mono">${T.passive_opens}</td></tr>
+    <tr><td>In Segments</td><td class="mono">${T.in_segs}</td><td>Out Segments</td><td class="mono">${T.out_segs}</td></tr>
+    <tr><td>Retransmits</td><td class="mono">${T.retrans_segs} (${T.retrans_pct.toFixed(2)}%)</td><td>Curr Estab</td><td class="mono">${T.curr_estab}</td></tr>
+    <tr><td>Established</td><td class="mono">${T.established}</td><td>Time Wait</td><td class="mono">${T.time_wait}</td></tr>
+    <tr><td>Close Wait</td><td class="mono">${T.close_wait}</td><td>Listening</td><td class="mono">${T.listening}</td></tr>
+    <tr><td>UDP In</td><td class="mono">${U.in_datagrams}</td><td>UDP Out</td><td class="mono">${U.out_datagrams}</td></tr>
+    <tr><td>UDP Errors</td><td class="mono">${U.in_errors}</td><td>UDP NoPorts</td><td class="mono">${U.no_ports}</td></tr>
+    <tr><td>Routes</td><td class="mono">${N.route_count}</td><td>ARP</td><td class="mono">${N.arp_count}</td></tr>
+    <tr><td>DNS</td><td class="mono">${N.dns.join(', ')}</td><td>Unix sockets</td><td class="mono">${d.sockets.unix_sockets}</td></tr>
+  `;
+
+  // Processes
+  document.getElementById('procBody').innerHTML=d.procs.slice(0,20).map(p=>`
+    <tr><td class="mono">${p.pid}</td><td>${p.name.substring(0,24)}</td><td>${p.state}</td>
+    <td class="mono"><div class="small-bar"><div class="f b" style="width:${Math.min(p.cpu_pct*5,100)}%"></div></div>${p.cpu_pct.toFixed(2)}%</td>
+    <td class="mono">${p.mem_pct.toFixed(1)}%</td>
+    <td class="mono">${p.rss_mb.toFixed(0)}MB</td>
+    <td class="mono">${p.vsz_mb.toFixed(0)}MB</td>
+    <td>${p.threads}</td><td>${p.fd_count}</td></tr>
+  `).join('')||'<tr><td colspan="9" style="color:var(--muted)">No data</td></tr>';
+
+  // Ports
+  document.getElementById('portBody').innerHTML=d.sockets.listen_ports.map(p=>`
+    <tr><td class="mono">${p.port}</td><td>${p.protocol}</td><td>${p.state}</td></tr>
+  `).join('')||'<tr><td colspan="3" style="color:var(--muted)">None</td></tr>';
+
+  // Security
+  document.getElementById('secBody').innerHTML=`
+    <tr><td>${d.security.selinux}</td><td>${d.security.apparmor}</td><td>${d.security.firewall_rules} rules</td>
+    <td class="mono">${d.kernel.random_entropy}</td></tr>
+  `;
+
+  // System
+  document.getElementById('sysBody').innerHTML=`
+    <tr><td class="mono">${d.boot.boot_id.substring(0,12)}...</td><td>${S.kernel_release}</td>
+    <td>${S.virt}</td><td class="mono">${S.machine_id.substring(0,8)}...</td>
+    <td class="mono">${d.kernel.open_files}</td><td class="mono">${d.kernel.max_files}</td></tr>
+  `;
+ }catch(e){console.error(e)}
+}
+fetchData();
+setInterval(fetchData, 5000);
+</script>
+</body>
+</html>
